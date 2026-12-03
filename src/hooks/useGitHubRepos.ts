@@ -31,6 +31,7 @@ const HIDDEN = [
   'instafollows-ultimate',
   'instastream-ultimate',
   'inastream-ultimate',
+  'victory-fork',
 ];
 
 export const FLAGSHIP_REPO = 'Projects-TO-LLMs';
