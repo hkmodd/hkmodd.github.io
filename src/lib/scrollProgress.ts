@@ -64,15 +64,25 @@ function compute(): { progress: number; scrollY: number } {
   return { scrollY, progress: Math.min(scrollY / readVh(), 1) };
 }
 
+/* Sampled in the event, delivered in the frame. `scroll` and `resize` fire in
+   the frame's own steps, before animations and rAF callbacks have dirtied
+   style; reading scrollY there is free. Reading it inside the rAF — after
+   other callbacks wrote styles — could force a synchronous layout.
+   Only scrollY is sampled early: on `resize` this listener runs before the
+   viewport-height invalidation, so the division waits for the frame. */
+let latestY = 0;
+
 function flush() {
   scheduled = false;
-  const { progress, scrollY } = compute();
+  const scrollY = latestY;
+  const progress = Math.min(scrollY / readVh(), 1);
   // Iterate a snapshot — a subscriber unsubscribing mid-flush must not mutate
   // the live set under us.
   for (const fn of [...listeners]) fn(progress, scrollY);
 }
 
 function onScroll() {
+  latestY = window.scrollY;
   if (scheduled) return;
   scheduled = true;
   rafId = requestAnimationFrame(flush);

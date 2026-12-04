@@ -25,19 +25,22 @@ export default function BackToTop() {
 
   useEffect(() => {
     if (supportsScrollTimeline) return; // CSS owns visibility on this path
+    // Read in the scroll event (layout clean), commit in the frame.
+    let shouldShow = false;
     const check = () => {
-      const shouldShow = window.scrollY > window.innerHeight * 0.8;
       // Only setState when value actually changes (avoids unnecessary re-renders)
       setVisible((prev) => (prev === shouldShow ? prev : shouldShow));
       tickingRef.current = false;
     };
     const onScroll = () => {
+      shouldShow = window.scrollY > window.innerHeight * 0.8;
       if (!tickingRef.current) {
         requestAnimationFrame(check);
         tickingRef.current = true;
       }
     };
     window.addEventListener('scroll', onScroll, { passive: true });
+    shouldShow = window.scrollY > window.innerHeight * 0.8;
     check();
     return () => window.removeEventListener('scroll', onScroll);
   }, []);

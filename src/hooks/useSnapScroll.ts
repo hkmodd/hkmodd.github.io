@@ -227,18 +227,15 @@ export function useSnapScroll() {
       snapTo(freshTargets, nextIdx, cd);
     };
 
-    // Passive resync: when user scrolls normally (e.g. scrollbar drag),
-    // update the index after the snap lock expires.
-    // Throttled with rAF to avoid DOM queries on every scroll event.
-    let scrollTicking = false;
+    // Passive resync: when user scrolls normally (trackpad deltas under
+    // MIN_DELTA, scrollbar drag), update the index after the snap lock
+    // expires. Right here, not in a rAF: `scroll` already fires once per
+    // frame, in the scroll steps, while layout is still clean. The old rAF
+    // hop read scrollY after the scroll-driven timelines had dirtied style,
+    // forcing a synchronous style + layout on every trackpad frame. The tops
+    // are cached, so this is two property reads and a loop over eight numbers.
     const handleScroll = () => {
-      if (!snapLock.current && !scrollTicking) {
-        scrollTicking = true;
-        requestAnimationFrame(() => {
-          syncIndex(cachedTargets.current);
-          scrollTicking = false;
-        });
-      }
+      if (!snapLock.current) syncIndex(cachedTargets.current);
     };
 
     // Viewport height feeds the hero spacer (100vh) and so every top below.
