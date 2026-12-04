@@ -29,7 +29,7 @@ export default function ScrambledTitle({ text, className, style }: ScrambledTitl
     );
   }, []);
 
-  const scrambled = useScrambleText(text, {
+  useScrambleText(ref, text, {
     enabled: isInView && booted,
     trigger: wave,
     speed: 30,
@@ -37,7 +37,7 @@ export default function ScrambledTitle({ text, className, style }: ScrambledTitl
 
   return (
     <span ref={ref} className={className} style={style}>
-      {scrambled}
+      {text}
     </span>
   );
 }

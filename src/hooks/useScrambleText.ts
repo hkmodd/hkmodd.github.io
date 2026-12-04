@@ -1,15 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { playTypeTick } from '@/lib/audio';
 
 const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+-=[]{}|;:<>?';
 
 /**
- * Produces a "scramble text" decryption effect - characters cycle through
- * random glyphs before settling on the final string. Returns the current
- * display text.
+ * "Scramble text" decryption effect - characters cycle through random glyphs
+ * before settling on the final string.
+ *
+ * Writes straight into the element's text node. Each glyph step used to be a
+ * React state update — a render and commit of the title every 30 ms while it
+ * scrolled into view. The text is the only thing that changes, so it is the
+ * only thing touched: same glyphs, same cadence, same tick, zero commits.
+ *
+ * The element must render `target` as its only child. React keeps owning that
+ * text node (its nodeValue is what is written here), so a later change of
+ * `target` from React lands on the same node.
  */
 export function useScrambleText(
+  ref: RefObject<HTMLElement | null>,
   target: string,
   options?: {
     /** Trigger scramble when this changes */
@@ -23,40 +32,47 @@ export function useScrambleText(
   }
 ) {
   const { speed = 40, delay = 0, enabled = true, trigger } = options ?? {};
-  const [display, setDisplay] = useState(target);
-  const frameRef = useRef(0);
   const reducedMotion = useAppStore((s) => s.reducedMotion);
 
   useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const write = (s: string) => {
+      const node = el.firstChild;
+      if (node && node.nodeType === Node.TEXT_NODE && !node.nextSibling) {
+        if (node.nodeValue !== s) node.nodeValue = s;
+      } else if (el.textContent !== s) {
+        el.textContent = s;
+      }
+    };
+
     if (!enabled || reducedMotion) {
-      setDisplay(target);
+      write(target);
       return;
     }
 
     let cancelled = false;
     let resolved = 0;
+    let tick = 0;
 
-    const timeout = setTimeout(() => {
+    const timeout = window.setTimeout(() => {
       const run = () => {
         if (cancelled) return;
         if (resolved >= target.length) {
-          setDisplay(target);
+          write(target);
           return;
         }
 
-        const next = target
-          .split('')
-          .map((char, i) => {
-            if (i < resolved) return char;
-            if (char === ' ') return ' ';
-            return CHARS[Math.floor(Math.random() * CHARS.length)];
-          })
-          .join('');
+        let next = '';
+        for (let i = 0; i < target.length; i++) {
+          const char = target[i];
+          next += i < resolved || char === ' ' ? char : CHARS[Math.floor(Math.random() * CHARS.length)];
+        }
 
-        setDisplay(next);
+        write(next);
         playTypeTick();
         resolved++;
-        frameRef.current = window.setTimeout(run, speed);
+        tick = window.setTimeout(run, speed);
       };
 
       run();
@@ -65,9 +81,7 @@ export function useScrambleText(
     return () => {
       cancelled = true;
       clearTimeout(timeout);
-      clearTimeout(frameRef.current);
+      clearTimeout(tick);
     };
-  }, [target, speed, delay, enabled, trigger]);
-
-  return display;
+  }, [ref, target, speed, delay, enabled, trigger, reducedMotion]);
 }

@@ -7,8 +7,7 @@ import { haptic } from '@/lib/haptic';
  */
 export function useMobileHapticScroll() {
   const accumulatedDelta = useRef(0);
-  const lastScrollY = useRef(typeof window !== 'undefined' ? window.scrollY : 0);
-  const ticking = useRef(false);
+  const lastScrollY = useRef(0);
 
   useEffect(() => {
     // Only run on mobile touch devices
@@ -20,25 +19,23 @@ export function useMobileHapticScroll() {
     // 60px feels like a standard mechanical mouse wheel notch.
     const NOTCH_THRESHOLD = 60; 
 
+    // `scroll` is already dispatched once per frame, in the frame's scroll
+    // steps — before animations are serviced. Reading scrollY there finds
+    // layout clean. The old rAF hop read it AFTER the scroll-driven timelines
+    // had dirtied style, so every scroll frame paid a forced synchronous
+    // style + layout (measured: 259 ms of main thread per page pass on a 4×
+    // throttled phone). Same cadence, same deltas, no forced layout.
+    lastScrollY.current = window.scrollY;
     const handleScroll = () => {
-      if (!ticking.current) {
-        requestAnimationFrame(() => {
-          const currentY = window.scrollY;
-          const delta = Math.abs(currentY - lastScrollY.current);
-          lastScrollY.current = currentY;
+      const currentY = window.scrollY;
+      accumulatedDelta.current += Math.abs(currentY - lastScrollY.current);
+      lastScrollY.current = currentY;
 
-          accumulatedDelta.current += delta;
-
-          if (accumulatedDelta.current >= NOTCH_THRESHOLD) {
-            // Trigger a very light micro-vibration
-            haptic('light');
-            // Keep the remainder for perfect precision
-            accumulatedDelta.current = accumulatedDelta.current % NOTCH_THRESHOLD;
-          }
-          
-          ticking.current = false;
-        });
-        ticking.current = true;
+      if (accumulatedDelta.current >= NOTCH_THRESHOLD) {
+        // Trigger a very light micro-vibration
+        haptic('light');
+        // Keep the remainder for perfect precision
+        accumulatedDelta.current = accumulatedDelta.current % NOTCH_THRESHOLD;
       }
     };
 

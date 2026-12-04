@@ -19,6 +19,13 @@ let lastTypeAt = 0;
 const INTERACTIVE =
   'a, button, [role="button"], [data-sfx], .holo-card, .dossier-card, .arsenal-card, .btn-cyber, .mag-btn, .cert-tile, .cert-diploma__frame, .chip-3d';
 
+/* White noise, generated once. Every burst used to allocate and fill a fresh
+   AudioBuffer with Math.random on the main thread — at scramble speed that is
+   a buffer per character. Now each burst plays a slice of this one at a
+   random offset: statistically the same white noise, zero allocation. */
+const NOISE_SECONDS = 1;
+let noise: AudioBuffer | null = null;
+
 function initAudio(): AudioContext | null {
   if (audioCtx) return audioCtx;
   // Before the first gesture the browser keeps any context suspended: nothing
@@ -29,10 +36,39 @@ function initAudio(): AudioContext | null {
     master = audioCtx.createGain();
     master.gain.value = 0.85;
     master.connect(audioCtx.destination);
+    const frames = Math.floor(audioCtx.sampleRate * NOISE_SECONDS);
+    noise = audioCtx.createBuffer(1, frames, audioCtx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < frames; i++) data[i] = Math.random() * 2 - 1;
   } catch {
     return null;
   }
   return audioCtx;
+}
+
+/* ── Warm-up ──────────────────────────────────────────────────────────
+   Constructing the context is a long main-thread task (measured 56 ms on a
+   desktop, more on a phone). Left lazy, it landed on whatever first asked
+   for a sound — typically a scrambled title entering view mid-scroll, so the
+   hitch hit the scroll. Once the page has user activation the context is
+   built in idle time instead; the first sound finds it ready. Nothing is
+   played, nothing changes audibly. */
+let warmQueued = false;
+
+function warmAudio() {
+  if (audioCtx || warmQueued) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  warmQueued = true;
+  const run = () => {
+    warmQueued = false;
+    // Read here, never synchronously: this module and the store import each
+    // other, and bindUiBus() runs while the store module is still evaluating.
+    if (muted()) return;
+    const ctx = initAudio();
+    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1500 });
+  else setTimeout(run, 200);
 }
 
 function dest(): AudioNode | null {
@@ -92,13 +128,10 @@ function noiseBurst(peak: number, dur: number, hp: number) {
   const ctx = initAudio();
   const out = dest();
   if (!ctx || !out) return;
+  if (!noise) return;
   const t = ctx.currentTime;
-  const frames = Math.max(1, Math.floor(ctx.sampleRate * dur));
-  const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < frames; i++) data[i] = Math.random() * 2 - 1;
   const src = ctx.createBufferSource();
-  src.buffer = buffer;
+  src.buffer = noise;
   const filter = ctx.createBiquadFilter();
   filter.type = 'highpass';
   filter.frequency.value = hp;
@@ -107,15 +140,36 @@ function noiseBurst(peak: number, dur: number, hp: number) {
   filter.connect(gain);
   gain.connect(out);
   envelope(gain, t, peak, 0.002, 0.004, dur);
-  src.start(t);
+  // The old per-burst buffer lasted exactly `dur`: the source fell silent at
+  // t + dur. `start(when, offset, duration)` keeps that same length.
+  src.start(t, Math.random() * (NOISE_SECONDS - dur), dur);
   src.stop(t + dur + 0.02);
 }
 
+const ACTIVATION_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+
+/* WebKit (Safari, every iOS browser) starts a context built outside a gesture
+   handler suspended, sticky activation or not: there it is still built inside
+   the first gesture, exactly as before. Chromium and Gecko only ask for sticky
+   activation, so the idle build is heard the same. */
+const STRICT_AUTOPLAY = typeof window !== 'undefined' && 'GestureEvent' in window;
+
+/** Any activating gesture: build the context (in idle where allowed), or resume it. */
 const unlockAudio = () => {
-  const ctx = initAudio();
-  if (!ctx) return;
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  document.removeEventListener('pointerdown', unlockAudio, true);
+  if (!audioCtx) {
+    if (!STRICT_AUTOPLAY) {
+      warmAudio();
+      return;
+    }
+    if (!initAudio()) return;
+  }
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended') {
+    // Inside the gesture: the one place every engine allows a resume.
+    audioCtx.resume().catch(() => {});
+    return;
+  }
+  for (const type of ACTIVATION_EVENTS) document.removeEventListener(type, unlockAudio, true);
 };
 
 function interactiveRoot(el: EventTarget | null): HTMLElement | null {
@@ -128,7 +182,11 @@ function bindUiBus() {
   if (busBound || typeof document === 'undefined') return;
   busBound = true;
 
-  document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+  for (const type of ACTIVATION_EVENTS) {
+    document.addEventListener(type, unlockAudio, { capture: true, passive: true });
+  }
+  // Activation can predate this module (a gesture during load).
+  warmAudio();
 
   document.addEventListener(
     'pointerover',

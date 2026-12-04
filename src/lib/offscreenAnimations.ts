@@ -41,10 +41,29 @@ function apply(a: Animation, visible: boolean) {
   }
 }
 
+/* `animationstart` names the element whose animation started. Rescanning the
+   whole document for it (document.getAnimations() walks every live animation:
+   scroll-driven reveals included) cost ~27 ms per throttled-phone scroll pass,
+   because every reveal entering view fires an animationstart. Only the targets
+   seen since the last frame are scanned; the first pass covers the document. */
+const pendingTargets = new Set<Element>();
+let fullScan = true;
+
 function scan() {
   scanQueued = false;
   if (!io) return;
-  for (const a of document.getAnimations()) {
+  let list: Animation[];
+  if (fullScan) {
+    fullScan = false;
+    list = document.getAnimations();
+  } else {
+    list = [];
+    // subtree: pseudo-element animations (::before/::after) report their
+    // originating element as the event target.
+    for (const el of pendingTargets) if (el.isConnected) list.push(...el.getAnimations({ subtree: true }));
+  }
+  pendingTargets.clear();
+  for (const a of list) {
     if (seen.has(a)) continue;
     if (typeof CSSAnimation === 'undefined' || !(a instanceof CSSAnimation)) continue;
     if (a.timeline !== document.timeline) continue;
@@ -67,7 +86,9 @@ function scan() {
   }
 }
 
-function queueScan() {
+function queueScan(e?: Event) {
+  if (e?.target instanceof Element) pendingTargets.add(e.target);
+  else if (e) fullScan = true;
   if (scanQueued) return;
   scanQueued = true;
   requestAnimationFrame(scan);
@@ -98,6 +119,7 @@ export function startOffscreenAnimationPause(): () => void {
     },
     { rootMargin: '25% 0px' },
   );
+  fullScan = true;
   document.addEventListener('animationstart', queueScan, true);
   queueScan();
   return () => {

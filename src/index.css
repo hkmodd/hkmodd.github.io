@@ -2325,16 +2325,21 @@ html:not(.booted) .app-root > footer {
   --dissolve-end: 70vh;
 }
 
+/* `visibility` flips only on the final frame (a discrete property against
+   `visible` interpolates as visible for every p < 1): at the end of the range
+   the element is fully transparent either way, but hidden it leaves the
+   compositor — a fully transparent layer is still a layer — and stops
+   catching pointer and focus while invisible. */
 @keyframes hero-dissolve {
-  from { opacity: 1; translate: 0 0; }
-  to   { opacity: 0; translate: 0 -120px; }
+  from { opacity: 1; translate: 0 0; visibility: visible; }
+  to   { opacity: 0; translate: 0 -120px; visibility: hidden; }
 }
 
 /* Reduced motion keeps the fade (the hero is genuinely leaving the
    viewport) but drops the parallax displacement. */
 @keyframes hero-dissolve-flat {
-  from { opacity: 1; }
-  to   { opacity: 0; }
+  from { opacity: 1; visibility: visible; }
+  to   { opacity: 0; visibility: hidden; }
 }
 
 @keyframes back-to-top-rise {
@@ -2349,13 +2354,13 @@ html:not(.booted) .app-root > footer {
 
 /* 0.8 is the canvas' resting opacity — it never renders fully opaque. */
 @keyframes neural-dissolve {
-  from { opacity: 0.8; translate: 0 0; }
-  to   { opacity: 0;   translate: 0 -120px; }
+  from { opacity: 0.8; translate: 0 0;      visibility: visible; }
+  to   { opacity: 0;   translate: 0 -120px; visibility: hidden; }
 }
 
 @keyframes neural-dissolve-flat {
-  from { opacity: 0.8; }
-  to   { opacity: 0; }
+  from { opacity: 0.8; visibility: visible; }
+  to   { opacity: 0;   visibility: hidden; }
 }
 
 /* ⚠ LONGHANDS ARE LOAD-BEARING — do not collapse into `animation:`.
