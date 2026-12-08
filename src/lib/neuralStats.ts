@@ -11,6 +11,8 @@ export type EngineBackend =
   | 'boot'
   | 'webgpu'
   | 'webgpu:webgl2-fallback'
+  | 'webgpu:worker'
+  | 'webgpu:webgl2-fallback:worker'
   | 'wasm-worker'
   | 'wasm-inline'
   | 'off (reduced motion)';
