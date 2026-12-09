@@ -15,6 +15,8 @@
      • the hit plane at z=0 replaced by the same ray∩plane analytically.
    ═══════════════════════════════════════════════════════════════════ */
 
+// First: the device request must leave before three evaluates.
+import { devicePromise } from './gpuDevice';
 import * as THREE from 'three/webgpu';
 import { createEngine, createGridMaterial, stepEngine, themeHex } from './neuralGPUEngine';
 import { serve } from './neuralOffscreen';
@@ -22,6 +24,8 @@ import { serve } from './neuralOffscreen';
 serve(async (m, rt) => {
   if (!m.forceWebGL && !('gpu' in self.navigator)) throw new Error('no WebGPU in worker');
   const sim = m.sim;
+  // Already up (see gpuDevice). Without one, three asks for itself as before.
+  const device = m.forceWebGL ? null : await devicePromise;
 
   const r = new THREE.WebGPURenderer({
     canvas: m.canvas as unknown as HTMLCanvasElement,
@@ -32,6 +36,7 @@ serve(async (m, rt) => {
     depth: false,
     powerPreference: 'high-performance',
     forceWebGL: m.forceWebGL,
+    ...(device ? { device: device as GPUDevice } : null),
   });
   await r.init();
   r.toneMapping = THREE.NoToneMapping;
@@ -119,9 +124,26 @@ serve(async (m, rt) => {
 
   const tmpColor = new THREE.Color();
 
-  // Warm every render pipeline while the boot screen still covers the
-  // canvas — first-use WGSL compilation must not hit the user.
-  r.compileAsync(scene, camera).catch(() => {});
+  // Warm every pipeline before the first frame, one per GPU task. Pipeline
+  // creation runs on the GPU process's main thread and holds every
+  // compositor frame of the page (the lock screen above us included):
+  // left to the first frame, all of them land in one flush (~200 ms).
+  // compileAsync builds the render pipelines one by one; the hidden-until-
+  // used objects (glow, light-theme fog) are counted in, or their first
+  // appearance would compile synchronously under the user's pointer.
+  glow.visible = fog.visible = true;
+  const warmed = r.compileAsync(scene, camera);
+  glow.visible = false;
+  fog.visible = rt.theme === 'light';
+  await warmed.catch(() => {});
+  if (backend?.isWebGPUBackend) {
+    // Compute pipelines: a zero-size dispatch builds the pipeline through the
+    // public path and executes nothing. One kernel per frame.
+    for (const kernel of engine.pipeline) {
+      await new Promise((go) => requestAnimationFrame(go));
+      r.compute(kernel, [0, 1, 1]);
+    }
+  }
 
   rt.send({
     type: 'backend',

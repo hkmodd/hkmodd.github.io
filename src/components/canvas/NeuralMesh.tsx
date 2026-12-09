@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { preferWebGPU } from '@/lib/runtime';
+import { earlyGPUAnswer, takeEarlyGPUWorker } from './neuralEarly';
 
 /* ═══════════════════════════════════════════════════════════════════
    NEURAL MESH — backend selector.
@@ -42,10 +43,29 @@ function probeInWorker(): Promise<boolean | null> {
   });
 }
 
+/** The early GPU worker's own device request (neuralEarly), bounded like
+    the probe; a late or missing answer releases the worker. */
+function earlyAnswer(): Promise<boolean | null> {
+  const early = earlyGPUAnswer;
+  if (!early) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      takeEarlyGPUWorker()?.terminate();
+      resolve(false);
+    }, 3000);
+    early.then((v) => {
+      window.clearTimeout(timer);
+      resolve(v);
+    });
+  });
+}
+
 async function probeWebGPU(): Promise<boolean> {
   try {
     // `in` does not run the getter — touching navigator.gpu is what blocks.
     if (!preferWebGPU() || !('gpu' in navigator)) return false;
+    const early = await earlyAnswer();
+    if (early !== null) return early;
     const answer = await probeInWorker();
     if (answer !== null) return answer;
     const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;

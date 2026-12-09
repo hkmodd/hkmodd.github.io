@@ -1,3 +1,5 @@
+// First: WebGPU comes up in its worker while the page is still assembling.
+import '@/components/canvas/neuralEarly';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';

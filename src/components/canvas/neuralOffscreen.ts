@@ -47,7 +47,9 @@ export type FromWorker =
   /** Active connection segments, CPU-side engines only — HUD-rate. */
   | { type: 'conn'; n: number }
   | { type: 'ready' }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** GPU worker only, once, at start: did a WebGPU device come up (gpuDevice). */
+  | { type: 'gpu'; ok: boolean };
 
 /** What the workers' scene code sees of the mirrored state. */
 export interface Runtime {

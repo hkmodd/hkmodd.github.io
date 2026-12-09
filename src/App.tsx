@@ -9,6 +9,7 @@ import { applyThemeToDom } from '@/lib/themeDom';
 import { stampRuntimeClass } from '@/lib/runtime';
 import { startOffscreenAnimationPause } from '@/lib/offscreenAnimations';
 import { afterFirstPaint, hasFirstPaint } from '@/lib/firstPaint';
+import { handBusy } from '@/lib/handAtRest';
 
 import BootScreen from '@/components/BootScreen';
 import CyberCursor from '@/components/CyberCursor';
@@ -156,11 +157,12 @@ export default function App() {
         ])
           .then(() => {
             if (cancelled) return;
-            // Never commit under a finger: the drag on the lock is the one
-            // thing on screen that must hold its frame rate.
+            // Never commit under the hand: the drag, the tilt and the cursor
+            // on the lock are drawn on this thread (see handAtRest).
+            const since = performance.now();
             const stage = () => {
               if (cancelled) return;
-              if (document.querySelector('.lock__plate[data-holding]')) {
+              if (handBusy(since)) {
                 window.setTimeout(() => ric(stage, { timeout: 1500 }), 250);
                 return;
               }
@@ -281,9 +283,10 @@ const Sections = memo(function Sections() {
     }
     let id = 0;
     let retry = 0;
+    const since = performance.now();
     const step = () => {
-      // Never commit under a finger: the drag on the lock holds its frames.
-      if (document.querySelector('.lock__plate[data-holding]')) {
+      // Never commit under the hand (see handAtRest).
+      if (handBusy(since)) {
         retry = window.setTimeout(() => (id = requestIdle(step)), 250);
         return;
       }
