@@ -32,7 +32,7 @@ for (const engine of ['gl', 'gpu']) {
   await page.waitForTimeout(4000);
   await page.keyboard.press('Backquote');
   await page.waitForTimeout(600);
-  const hud = await page.evaluate(() => document.body.innerText.match(/(webgpu[\w:-]*|wasm-[\w]+)/i)?.[0] ?? 'n/a');
+  const hud = await page.evaluate(() => document.body.innerText.match(/(webgpu[\w:-]*|wasm-[\w:-]+)/i)?.[0] ?? 'n/a');
   await page.keyboard.press('Backquote');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `tmp/verify-${engine}.png` });
