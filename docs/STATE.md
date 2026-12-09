@@ -122,6 +122,7 @@ budget. Solo allora l'ottimizzazione ha senso.
 - **Un canvas trasferisce il controllo una volta sola**: con StrictMode l'elemento si crea dentro l'effect, mai in JSX. E `setSize` dopo il render nello stesso task svuota il frame prima del commit: le variazioni di dpr si applicano a inizio frame.
 - **`'gpu' in navigator` non invoca il getter; `navigator.gpu` sì**, e a freddo sincronizza col processo GPU (~70 ms main thread).
 - **Playwright con `colorScheme: light`**: il tema chiaro mette `canvasVisible=false`, il frameloop non produce frame, `engineReady` non arriva mai. Lo staging deve accettarlo.
+- **`border-breathe` del terminale (unica animazione infinita in paint) non si isola a pixel esatti**: anello fratello in layer proprio = conflazione AA sugli angoli arrotondati (Δ fino a 19/255); figli del frame in layer = snap subpixel (frame a y .625, pallini spostati). Guadagno misurato ~4 ms/s paint + 1 ms/s raster desktop: non vale la parità. Lasciata com'è.
 - Un hook che ritorna `ref.current` scritto in un effect consegna `null` al primo render e non causa re-render: se il consumer sblocca solo leggendolo, è deadlock mascherato da re-render incidentali. Stato, non ref.
 
 - **EPSG:6876 ha `k0 = 1`, non 0.9996.** Applicare il fattore di scala UTM al
